@@ -1,0 +1,1511 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مختبر الذاكرة الافتراضية وخوارزمية FIFO | Virtual Memory & FIFO Lab</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Cairo (Arabic) & Plus Jakarta Sans (English) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              bg: '#FFFDF7',
+              cyan: '#06B6D4',
+              sky: '#0EA5E9',
+              amber: '#F59E0B',
+              emerald: '#10B981',
+              coral: '#F43F5E',
+              indigo: '#6366F1',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    html[lang="ar"] body { font-family: 'Cairo', system-ui, sans-serif; }
+    html[lang="en"] body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+
+    body {
+      background-color: #F8FAFC;
+      background-image:
+        radial-gradient(at 0% 0%, rgba(14, 165, 233, 0.08) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.08) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(99, 102, 241, 0.06) 0px, transparent 50%);
+      min-height: 100vh;
+    }
+
+    /* Smooth animations */
+    @keyframes popIn {
+      0% { transform: scale(0.92); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes pulseGlowGreen {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+      50% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    }
+    @keyframes pulseGlowRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.5); }
+      50% { box-shadow: 0 0 0 10px rgba(244, 63, 94, 0); }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+
+    .anim-pop { animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+    .glow-hit { animation: pulseGlowGreen 0.9s ease-out; }
+    .glow-fault { animation: pulseGlowRed 0.9s ease-out; }
+    .anim-shake { animation: shake 0.35s ease-in-out; }
+
+    /* Custom scrollbar for horizontal nav/tables on mobile */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-sky-200 selection:text-sky-900">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform translate-y-4">
+    <div id="toast-inner" class="px-5 py-3 rounded-2xl shadow-xl font-bold text-sm text-white flex items-center gap-2 bg-indigo-600"></div>
+  </div>
+
+  <!-- Sticky Top Navigation Bar -->
+  <header class="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <div class="flex items-center justify-between h-16 gap-3">
+        <!-- Brand Logo -->
+        <div class="flex items-center gap-2.5 shrink-0 cursor-pointer" onclick="switchTab('home')">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-200">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7C5 4 4 5 4 7z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16M15 4v16M4 12h16"/>
+            </svg>
+          </div>
+          <div class="hidden sm:block">
+            <div id="brand-title" class="font-extrabold text-base leading-tight text-slate-900"></div>
+            <div id="brand-sub" class="text-[11px] font-semibold text-sky-600"></div>
+          </div>
+        </div>
+
+        <!-- XP / Progress Pill + Language Toggle -->
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <!-- XP Pill -->
+          <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1.5 rounded-full text-xs sm:text-sm font-extrabold shadow-sm">
+            <span class="text-base leading-none">⚡</span>
+            <span id="xp-display">0</span>
+            <span class="text-amber-600 font-bold">XP</span>
+          </div>
+
+          <!-- Progress Mini Bar (desktop) -->
+          <div class="hidden md:flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
+            <span id="progress-label" class="text-xs font-bold text-slate-600"></span>
+            <div class="w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+              <div id="progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-500 rounded-full transition-all duration-500" style="width: 25%"></div>
+            </div>
+            <span id="progress-pct" class="text-xs font-extrabold text-emerald-600">25%</span>
+          </div>
+
+          <!-- Bilingual Language Toggle -->
+          <button id="lang-toggle" onclick="toggleLanguage()"
+            class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold shadow-md shadow-indigo-200 transition-all cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>
+            </svg>
+            <span id="lang-toggle-text">English</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav id="nav-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2.5 pt-1"></nav>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main id="app-content" class="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-20"></main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 bg-white/70 py-5 text-center text-xs font-semibold text-slate-500">
+    <div id="footer-text" class="max-w-7xl mx-auto px-4"></div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. BILINGUAL DICTIONARY (ARABIC RTL + ENGLISH LTR)
+    // =========================================================================
+    const i18n = {
+      ar: {
+        brandTitle: "مختبر أنظمة التشغيل",
+        brandSub: "الذاكرة الافتراضية وخوارزمية FIFO",
+        progressLabel: "التقدم",
+        langToggleBtn: "English",
+        footerText: "تطبيق تعليمي تفاعلي مبني على محاضرة أنظمة التشغيل (Operating Systems) — الذاكرة الافتراضية، طلب الصفحات، وخوارزمية FIFO.",
+        tabs: {
+          home: "المفاهيم الأساسية",
+          fault: "معالجة خطأ الصفحة",
+          fifo: "محاكي FIFO التفاعلي",
+          quiz: "اختبار وتحدي"
+        },
+        hero: {
+          badge: "تعلم تفاعلي بالمحاكاة",
+          title: "افهم الذاكرة الافتراضية (Virtual Memory) وخوارزمية FIFO بمتعة وسهولة!",
+          desc: "لا حاجة لتحميل كامل البرنامج في الذاكرة الحقيقية (Physical Memory). اكتشف كيف يعمل طلب الصفحات (Demand Paging)، وكيف يعالج النظام خطأ الصفحة (Page Fault)، وجرّب خوارزمية FIFO خطوة بخطوة.",
+          ctaSim: "جرّب محاكي FIFO الآن",
+          ctaQuiz: "ابدأ الاختبار السريع"
+        },
+        cards: [
+          {
+            icon: "🧠",
+            color: "sky",
+            tag: "المفهوم 1",
+            title: "الذاكرة الافتراضية وطلب الصفحات (Demand Paging)",
+            body: "بدلاً من تحميل كامل البرنامج من القرص (Secondary Storage) إلى الذاكرة الحقيقية (Physical Memory)، يتم تحميل الصفحات المطلوبة فقط عند الحاجة أثناء التنفيذ. النتيجة: توفير الوقت والمساحة!"
+          },
+          {
+            icon: "🚦",
+            color: "emerald",
+            tag: "المفهوم 2",
+            title: "بت الصلاحية (Valid-Invalid Bit)",
+            body: "خانة إضافية في جدول الصفحات (Page Table) تخبر النظام هل الصفحة موجودة في الذاكرة الحقيقية؟ (v = Valid موجودة) أم لا تزال على القرص؟ (i = Invalid غير موجودة)."
+          },
+          {
+            icon: "⚡",
+            color: "coral",
+            tag: "المفهوم 3",
+            title: "خطأ الصفحة وخانة التعديل (Dirty Bit)",
+            body: "عند طلب صفحة قيمتها (i) يحدث (Page Fault). إذا لم يوجد إطار فارغ (Free Frame) يضطر النظام لطرد صفحة ضحية (Victim Frame). استخدام (Modify/Dirty Bit) يمنع إعادة كتابة الصفحة إذا لم تتغير!"
+          },
+          {
+            icon: "🔁",
+            color: "amber",
+            tag: "المفهوم 4",
+            title: "خوارزمية (FIFO) — الداخل أولاً يخرج أولاً",
+            body: "تستخدم قائمة متصلة (Linked List Queue): الأقدم استخداماً في المقدمة (Head) والأحدث في النهاية (Tail). سهلة التنفيذ، لكنها قد تطرد صفحة نستخدمها بكثرة!"
+          }
+        ],
+        ptDiagram: {
+          title: "مخطط تفاعلي: جدول الصفحات وبت الصلاحية (Page Table & Valid-Invalid Bit)",
+          subtitle: "اضغط على أي صفحة منطقية (A–H) من اليسار لمشاهدة ربطها بالذاكرة الحقيقية أو إحداث خطأ صفحة (Page Fault)!",
+          logicalTitle: "الذاكرة المنطقية (Logical Memory)",
+          tableTitle: "جدول الصفحات (Page Table)",
+          physicalTitle: "الذاكرة الحقيقية (Physical Memory)",
+          diskTitle: "القرص الصلب (Backing Store)",
+          colPage: "الصفحة",
+          colFrame: "الإطار (Frame)",
+          colBit: "بت الصلاحية",
+          hitMsg: "نجاح! الصفحة ({p}) موجودة في الذاكرة الحقيقية عند الإطار (Frame {f}) لأن بت الصلاحية = v.",
+          faultMsg: "خطأ صفحة (Page Fault)! الصفحة ({p}) تحمل البت (i)، أي أنها غير موجودة في الذاكرة ويجب جلبها من القرص!",
+          clickHint: "اختر صفحة من الجدول أو القائمة لاستكشاف حالتها."
+        },
+        faultTab: {
+          title: "رحلة معالجة خطأ الصفحة (Steps in Handling a Page Fault)",
+          subtitle: "اضغط على الخطوات من 1 إلى 6 لفهم ماذا يفعل نظام التشغيل (OS) عند طلب صفحة غير موجودة.",
+          prevStep: "الخطوة السابقة",
+          nextStep: "الخطوة التالية",
+          steps: [
+            { num: 1, title: "طلب الصفحة (Reference)", desc: "ينفذ البرنامج تعليمة تطلب الصفحة (مثل load M) ويراجع جدول الصفحات (Page Table)." },
+            { num: 2, title: "إشارة مقاطعة (Trap to OS)", desc: "يجد النظام أن البت = i (Invalid)، فيرسل إشارة (Trap) لنظام التشغيل معلناً حدوث خطأ صفحة (Page Fault)." },
+            { num: 3, title: "تحديد الموقع على القرص", desc: "يتحقق النظام من جدول آخر: هل الطلب غير صالح (ينهي البرنامج) أم أن الصفحة فقط على القرص (Backing Store)؟" },
+            { num: 4, title: "جلب الصفحة إلى إطار فارغ", desc: "يجد النظام إطاراً فارغاً (Free Frame) في الذاكرة الحقيقية وينسخ الصفحة المطلوبة إليه من القرص." },
+            { num: 5, title: "تحديث جدول الصفحات", desc: "يتم تحديث (Page Table) برقم الإطار الجديد وتغيير البت من (i) إلى (v = Valid)." },
+            { num: 6, title: "إعادة تشغيل التعليمة", desc: "يُعيد النظام تنفيذ التعليمة التي سببت الخطأ، وهذه المرة تنجح وتقرأ البيانات مباشرة!" }
+          ],
+          noFreeTitle: "ماذا لو لم يوجد إطار فارغ؟ (Basic Page Replacement)",
+          noFreeDesc: "يقوم النظام باستبدال صفحة ضحية (Victim Frame): (1) إخراج الصفحة الضحية للقرص ← (2) تغيير البت الخاص بها إلى (i) ← (3) إدخال الصفحة الجديدة ← (4) تحديث جدول الصفحات للـصفحة الجديدة (v).",
+          dirtyTitle: "تجربة تفاعلية: خانة التعديل (Modify / Dirty Bit)",
+          dirtyDesc: "تساعد خانة (Dirty Bit) في تسريع عملية الاستبدال عند عدم وجود إطار فارغ:",
+          cleanLabel: "Dirty Bit = 0 (صفحة نظيفة / لم تُعدّل)",
+          dirtyLabel: "Dirty Bit = 1 (صفحة معدّلة / Dirty)",
+          cleanResult: "توفير الوقت! بما أن القرص يملك نسخة مطابقة للصفحة، لن نضطر لكتابتها مجدداً. نقوم فقط بجلب الصفحة الجديدة (نقل واحد للقرص).",
+          dirtyResult: "وقت مضاعف! لأن الصفحة تم تعديلها في الذاكرة، يجب أولاً كتابتها على القرص لحفظ التغييرات، ثم جلب الصفحة الجديدة (نقلان للقرص)."
+        },
+        fifoTab: {
+          title: "محاكي خوارزمية (FIFO) التفاعلي",
+          subtitle: "شاهد عمل الخوارزمية لحظة بلحظة مع قائمة الانتظار (Queue) وإبراز الأخطاء والنجاحات.",
+          presetsLabel: "أمثلة المحاضرة الجاهزة:",
+          preset1: "مثال المحاضرة 1 (ظاهرة Belady)",
+          preset2: "مثال المحاضرة 2 (15 خطأ)",
+          presetEx: "تمرين 1 (الشريحة الأخيرة)",
+          refStringLabel: "سلسلة المراجع (Reference String):",
+          framesLabel: "عدد الإطارات (Frames):",
+          applyBtn: "تطبيق السلسلة",
+          beladyAlert: "ملاحظة ذكية (Belady's Anomaly): في المثال 1، مع 3 إطارات يحدث 9 أخطاء (Page Faults)، بينما زيادة الإطارات إلى 4 تزيد الأخطاء إلى 10!",
+          controls: {
+            prev: "السابق",
+            play: "تشغيل تلقائي",
+            pause: "إيقاف مؤقت",
+            next: "التالي",
+            reset: "إعادة",
+            toggleTable: "إظهار/إخفاء الجدول الكامل"
+          },
+          stats: {
+            step: "الخطوة الحالية",
+            faults: "أخطاء الصفحة (Faults)",
+            hits: "الإصابات (Hits)",
+            hitRate: "نسبة الإصابة (Hit Rate)"
+          },
+          queueTitle: "طابور FIFO (الأقدم ← الأحدث):",
+          headLabel: "المقدمة (الضحية التالية)",
+          tailLabel: "النهاية (الأحدث)",
+          frameLabel: "إطار",
+          emptyLabel: "فارغ",
+          statusHit: "إصابة (HIT) — الصفحة موجودة بالفعل!",
+          statusFaultEmpty: "خطأ صفحة (FAULT) — أُضيفت في إطار فارغ.",
+          statusFaultReplace: "خطأ صفحة (FAULT) — تم استبدال الأقدم ({old}) بالجديد ({new}).",
+          statusReady: "اضغط 'التالي' أو 'تشغيل تلقائي' لبدء المحاكاة.",
+          tableTitle: "جدول التتبع الكامل (Full Trace Table)",
+          rowRef: "الطلب (Page)",
+          rowResult: "الحالة",
+          toastInvalidRef: "يرجى إدخال أرقام صحيحة مفصولة بفاصلة مثل: 1, 2, 3"
+        },
+        quizTab: {
+          title: "اختبار وتحدي (Gamified Quiz Arena)",
+          subtitle: "أجب عن 6 أسئلة مستوحاة مباشرة من المحاضرة لتربح نقاط (XP) وتفتح شارة الإتقان!",
+          streakLabel: "سلسلة الإجابات الصحيحة",
+          scoreLabel: "النتيجة",
+          resetBtn: "إعادة الاختبار",
+          correctBadge: "إجابة صحيحة! +20 XP",
+          wrongBadge: "إجابة غير صحيحة",
+          completeTitle: "مبارك! أنهيت التحدي بنجاح 🎉",
+          completeDesc: "لقد أجبت على جميع الأسئلة. نتيجتك النهائية:",
+          badgeUnlocked: "تم فتح شارة: خبير الذاكرة الافتراضية",
+          questions: [
+            {
+              q: "ما هو المبدأ الأساسي لتقنية طلب الصفحات (Demand Paging)؟",
+              opts: [
+                "تحميل كامل البرنامج إلى الذاكرة الحقيقية قبل بدء التشغيل",
+                "تحميل الصفحات المطلوبة فقط حسب الحاجة أثناء التنفيذ",
+                "حذف نظام التشغيل من الذاكرة الحقيقية",
+                "نسخ جميع الملفات إلى ذاكرة الكاش فقط"
+              ],
+              correct: 1,
+              exp: "صحيح! المبدأ الأساسي لـ Demand Paging هو عدم تحميل كامل البرنامج، بل جلب الصفحات عند الحاجة فقط لتوفير الوقت والمساحة."
+            },
+            {
+              q: "ماذا تعني القيمة (i) في خانة بت الصلاحية (Valid-Invalid Bit) داخل جدول الصفحات؟",
+              opts: [
+                "الصفحة موجودة في الذاكرة الحقيقية وجاهزة",
+                "الصفحة تم تعديلها مؤخراً",
+                "الصفحة غير موجودة في الذاكرة الحقيقية (Invalid / على القرص)",
+                "الصفحة محمية ضد القراءة"
+              ],
+              correct: 2,
+              exp: "ممتاز! الحرف (v) يعني Valid (في الذاكرة)، بينما (i) يعني Invalid (غير موجودة في الذاكرة الحقيقية أو على القرص)."
+            },
+            {
+              q: "ما الفائدة الأساسية من إضافة خانة التعديل (Modify / Dirty Bit)؟",
+              opts: [
+                "تجنّب إعادة كتابة الصفحة الضحية على القرص إذا لم يتم تعديلها",
+                "زيادة عدد الإطارات الفارغة تلقائياً",
+                "منع حدوث خطأ الصفحة (Page Fault) نهائياً",
+                "ترتيب الصفحات أبجدياً"
+              ],
+              correct: 0,
+              exp: "رائع! إذا كانت الصفحة نظيفة (Dirty Bit = 0) فهناك نسخة مطابقة لها على القرص، لذا لا نضطر لإرجاعها مما يوفر نصف الوقت."
+            },
+            {
+              q: "في خوارزمية (FIFO)، أي صفحة يتم استبدالها أولاً عند امتلاء الإطارات؟",
+              opts: [
+                "الصفحة التي دخلت الذاكرة مؤخراً (الأحدث)",
+                "الصفحة الأقل استخداماً",
+                "الصفحة الأقدم دخولاً إلى الذاكرة (في مقدمة الطابور)",
+                "الصفحة ذات الرقم الأكبر"
+              ],
+              correct: 2,
+              exp: "صحيح! FIFO تعني (First-In, First-Out) أي أن الصفحة الموجودة في رأس القائمة (الأقدم) هي أول من يخرج."
+            },
+            {
+              q: "في مثال المحاضرة (1,2,3,4,1,2,5,1,2,3,4,5) بخوارزمية FIFO، ماذا يحدث عند زيادة الإطارات من 3 إلى 4؟",
+              opts: [
+                "تنخفض أخطاء الصفحة من 9 إلى 5",
+                "ترتفع أخطاء الصفحة من 9 إلى 10 (ظاهرة Belady's Anomaly)",
+                "تبقى أخطاء الصفحة ثابتة عند 9",
+                "تختفي جميع أخطاء الصفحة"
+              ],
+              correct: 1,
+              exp: "إجابة دقيقة! هذه مفارقة مشهورة تسمى Belady's Anomaly حيث قد تزيد الأخطاء مع زيادة الإطارات في خوارزمية FIFO."
+            },
+            {
+              q: "تمرين 1 من المحاضرة: كم عدد أخطاء الصفحة (Page Faults) للسلسلة (9, 6, 1, 2, 6, 3, 6, 4, 2, 3, 6) مع 3 إطارات باستخدام FIFO؟",
+              opts: [
+                "8 أخطاء صفحة",
+                "9 أخطاء صفحة",
+                "10 أخطاء صفحة",
+                "11 خطأ صفحة"
+              ],
+              correct: 2,
+              exp: "مذهل! الخطوة الوحيدة التي يحدث فيها Hit هي الطلب الخامس (6)، بينما بقية الطلبات الـ 10 كلها Page Faults! يمكنك التحقق منها في محاكي FIFO."
+            }
+          ]
+        }
+      },
+      en: {
+        brandTitle: "OS Interactive Lab",
+        brandSub: "Virtual Memory & FIFO",
+        progressLabel: "Progress",
+        langToggleBtn: "العربية",
+        footerText: "Interactive learning app based on the Operating Systems lecture — Virtual Memory, Demand Paging, and FIFO Algorithm.",
+        tabs: {
+          home: "Core Concepts",
+          fault: "Page Fault Flow",
+          fifo: "FIFO Simulator",
+          quiz: "Quiz Arena"
+        },
+        hero: {
+          badge: "Interactive Simulation Learning",
+          title: "Master Virtual Memory & the FIFO Algorithm Visually!",
+          desc: "No need to load the entire program into Physical Memory. Explore how Demand Paging works, trace how the OS handles a Page Fault, and run the FIFO simulator step by step.",
+          ctaSim: "Launch FIFO Simulator",
+          ctaQuiz: "Start Quick Quiz"
+        },
+        cards: [
+          {
+            icon: "🧠",
+            color: "sky",
+            tag: "Concept 1",
+            title: "Virtual Memory & Demand Paging",
+            body: "Instead of loading the entire program from Secondary Storage (disk) into Physical Memory, pages are loaded only when needed during execution—saving both time and memory space!"
+          },
+          {
+            icon: "🚦",
+            color: "emerald",
+            tag: "Concept 2",
+            title: "Valid-Invalid Bit",
+            body: "An extra bit in the Page Table tells the system whether a page is in Physical Memory (v = Valid) or still on disk / not yet loaded (i = Invalid)."
+          },
+          {
+            icon: "⚡",
+            color: "coral",
+            tag: "Concept 3",
+            title: "Page Fault & Dirty Bit",
+            body: "Referencing a page marked (i) triggers a Page Fault. With no Free Frame, a Victim Frame is swapped out. A Modify/Dirty Bit avoids writing back unmodified pages to disk!"
+          },
+          {
+            icon: "🔁",
+            color: "amber",
+            tag: "Concept 4",
+            title: "FIFO Algorithm (First-In, First-Out)",
+            body: "Uses a linked-list queue: the oldest page at the Head is replaced first, and the newest page joins at the Tail. Easy to implement, though it ignores usage frequency."
+          }
+        ],
+        ptDiagram: {
+          title: "Interactive Diagram: Page Table & Valid-Invalid Bit",
+          subtitle: "Click any logical page (A–H) on the left to inspect its mapping to Physical Memory or trigger a simulated Page Fault trap!",
+          logicalTitle: "Logical Memory",
+          tableTitle: "Page Table",
+          physicalTitle: "Physical Memory",
+          diskTitle: "Backing Store (Disk)",
+          colPage: "Page",
+          colFrame: "Frame #",
+          colBit: "Valid/Invalid",
+          hitMsg: "HIT! Page ({p}) is in Physical Memory at Frame {f} because its bit is v (Valid).",
+          faultMsg: "PAGE FAULT! Page ({p}) has bit (i = Invalid). It is on disk and must be brought into memory!",
+          clickHint: "Click any page to inspect its live mapping."
+        },
+        faultTab: {
+          title: "Steps in Handling a Page Fault",
+          subtitle: "Click steps 1 through 6 to see exactly how the Operating System handles a reference to a missing page.",
+          prevStep: "Previous Step",
+          nextStep: "Next Step",
+          steps: [
+            { num: 1, title: "Reference Page", desc: "A running instruction references a page (e.g., load M) and checks the Page Table." },
+            { num: 2, title: "Trap to OS", desc: "The bit is i (Invalid), so the hardware traps to the Operating System announcing a Page Fault." },
+            { num: 3, title: "Locate on Backing Store", desc: "The OS checks another table: invalid reference aborts; otherwise the page is located on disk." },
+            { num: 4, title: "Bring into Free Frame", desc: "The OS finds a free frame in Physical Memory and swaps the missing page in from disk." },
+            { num: 5, title: "Reset Page Table", desc: "The Page Table is updated with the new frame number and the bit changes from (i) to (v)." },
+            { num: 6, title: "Restart Instruction", desc: "The instruction that caused the page fault is restarted and now completes successfully!" }
+          ],
+          noFreeTitle: "What if there is no free frame? (Basic Page Replacement)",
+          noFreeDesc: "The OS selects a Victim Frame: (1) Swap out victim page to disk → (2) Change its bit to (i) → (3) Swap desired page in → (4) Reset the Page Table for the new page (v).",
+          dirtyTitle: "Interactive Toggle: Modify Bit (Dirty Bit)",
+          dirtyDesc: "The Dirty Bit dramatically reduces disk overhead when replacing a victim frame:",
+          cleanLabel: "Dirty Bit = 0 (Clean / Unmodified)",
+          dirtyLabel: "Dirty Bit = 1 (Dirty / Modified)",
+          cleanResult: "Time Saved! Since disk already holds an identical copy, we skip writing the victim out. Only 1 disk transfer is needed.",
+          dirtyResult: "Double Time! Because the page was modified in memory, it must be written back to disk first, then the new page loaded (2 disk transfers)."
+        },
+        fifoTab: {
+          title: "Interactive FIFO Page Replacement Simulator",
+          subtitle: "Watch the algorithm run step by step with a live linked-list Queue and glowing Hit/Fault feedback.",
+          presetsLabel: "Lecture Presets:",
+          preset1: "Lecture Example 1 (Belady's Anomaly)",
+          preset2: "Lecture Example 2 (15 Faults)",
+          presetEx: "Exercise 1 (Last Slide)",
+          refStringLabel: "Reference String:",
+          framesLabel: "Number of Frames:",
+          applyBtn: "Apply String",
+          beladyAlert: "Belady's Anomaly Note: In Example 1, 3 frames produce 9 Page Faults, while increasing to 4 frames actually produces 10 Page Faults!",
+          controls: {
+            prev: "Prev",
+            play: "Auto Play",
+            pause: "Pause",
+            next: "Next",
+            reset: "Reset",
+            toggleTable: "Show/Hide Full Table"
+          },
+          stats: {
+            step: "Current Step",
+            faults: "Page Faults",
+            hits: "Page Hits",
+            hitRate: "Hit Rate"
+          },
+          queueTitle: "FIFO Queue (Oldest → Newest):",
+          headLabel: "Head (Next Victim)",
+          tailLabel: "Tail (Newest)",
+          frameLabel: "Frame",
+          emptyLabel: "Empty",
+          statusHit: "HIT — Page is already in memory!",
+          statusFaultEmpty: "PAGE FAULT — Loaded into a free frame.",
+          statusFaultReplace: "PAGE FAULT — Replaced oldest ({old}) with ({new}).",
+          statusReady: "Press 'Next' or 'Auto Play' to begin simulation.",
+          tableTitle: "Full Step-by-Step Trace Table",
+          rowRef: "Reference",
+          rowResult: "Result",
+          toastInvalidRef: "Please enter valid comma-separated numbers, e.g., 1, 2, 3"
+        },
+        quizTab: {
+          title: "Gamified Quiz Arena",
+          subtitle: "Answer 6 questions directly from the lecture presentation to earn XP and unlock your mastery badge!",
+          streakLabel: "Streak",
+          scoreLabel: "Score",
+          resetBtn: "Reset Quiz",
+          correctBadge: "Correct! +20 XP",
+          wrongBadge: "Not quite",
+          completeTitle: "Awesome! You completed the Quiz Challenge 🎉",
+          completeDesc: "You answered all 6 questions. Your final score:",
+          badgeUnlocked: "Badge Unlocked: Virtual Memory Master",
+          questions: [
+            {
+              q: "What is the core principle of Demand Paging?",
+              opts: [
+                "Load the entire program into physical memory before execution",
+                "Load pages only when needed during execution",
+                "Remove the operating system from physical memory",
+                "Copy all files permanently to CPU cache"
+              ],
+              correct: 1,
+              exp: "Correct! Demand Paging loads only needed pages on demand, saving both loading time and physical memory space."
+            },
+            {
+              q: "What does the value (i) mean in the Page Table's Valid-Invalid Bit?",
+              opts: [
+                "The page is in physical memory and ready",
+                "The page was modified recently",
+                "The page is invalid / not currently in physical memory (on disk)",
+                "The page is read-only"
+              ],
+              correct: 2,
+              exp: "Spot on! (v) stands for Valid (in physical memory), while (i) stands for Invalid (not in memory / on backing store)."
+            },
+            {
+              q: "What is the main purpose of the Modify Bit (Dirty Bit)?",
+              opts: [
+                "Avoid writing a victim page back to disk if it was not modified",
+                "Automatically increase the number of free frames",
+                "Completely prevent all Page Faults",
+                "Sort pages alphabetically in memory"
+              ],
+              correct: 0,
+              exp: "Great! A clean page (Dirty Bit = 0) already matches the disk copy, saving an expensive disk write during replacement."
+            },
+            {
+              q: "In the FIFO algorithm, which page gets replaced first when memory is full?",
+              opts: [
+                "The most recently loaded page",
+                "The least frequently used page",
+                "The oldest page in memory (at the front of the queue)",
+                "The page with the highest page number"
+              ],
+              correct: 2,
+              exp: "Correct! FIFO (First-In, First-Out) always evicts the oldest page at the head of the linked-list queue."
+            },
+            {
+              q: "In Lecture Example 1 (1,2,3,4,1,2,5,1,2,3,4,5) with FIFO, what happens when increasing frames from 3 to 4?",
+              opts: [
+                "Page Faults drop from 9 to 5",
+                "Page Faults increase from 9 to 10 (Belady's Anomaly)",
+                "Page Faults stay the same at 9",
+                "All Page Faults disappear"
+              ],
+              correct: 1,
+              exp: "Exactly! This surprising phenomenon is Belady's Anomaly, where giving FIFO more frames can increase page faults."
+            },
+            {
+              q: "Exercise 1 from the presentation: How many Page Faults occur for (9, 6, 1, 2, 6, 3, 6, 4, 2, 3, 6) with 3 frames using FIFO?",
+              opts: [
+                "8 Page Faults",
+                "9 Page Faults",
+                "10 Page Faults",
+                "11 Page Faults"
+              ],
+              correct: 2,
+              exp: "Nailed it! Only the 5th reference (page 6) is a HIT; all other 10 references cause a Page Fault. Verify it in the FIFO Simulator!"
+            }
+          ]
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. PERSISTENT SINGLE STATE OBJECT
+    // =========================================================================
+    const PRESETS = {
+      ex1: { ref: [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5], frames: 3 },
+      ex2: { ref: [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1], frames: 3 },
+      slideEx: { ref: [9, 6, 1, 2, 6, 3, 6, 4, 2, 3, 6], frames: 3 }
+    };
+
+    // Logical Memory mapping from slide 4 of the presentation
+    const PAGE_TABLE_DATA = [
+      { page: 0, letter: 'A', frame: 4, bit: 'v' },
+      { page: 1, letter: 'B', frame: null, bit: 'i' },
+      { page: 2, letter: 'C', frame: 6, bit: 'v' },
+      { page: 3, letter: 'D', frame: null, bit: 'i' },
+      { page: 4, letter: 'E', frame: null, bit: 'i' },
+      { page: 5, letter: 'F', frame: 9, bit: 'v' },
+      { page: 6, letter: 'G', frame: null, bit: 'i' },
+      { page: 7, letter: 'H', frame: null, bit: 'i' }
+    ];
+
+    const state = {
+      lang: 'ar',
+      activeTab: 'home',
+      xp: 0,
+      visitedTabs: new Set(['home']),
+      selectedLogicalPage: null,
+      faultStep: 0,
+      dirtyBit: 0,
+      fifo: {
+        refInput: PRESETS.ex1.ref.join(', '),
+        refArray: [...PRESETS.ex1.ref],
+        framesCount: 3,
+        steps: [],
+        currentStep: -1, // -1 means ready before step 0
+        isPlaying: false,
+        playTimer: null,
+        showFullTable: true,
+        activePreset: 'ex1'
+      },
+      quiz: {
+        answers: {}, // { qIndex: selectedOptionIndex }
+        streak: 0,
+        score: 0,
+        xpAwarded: new Set()
+      }
+    };
+
+    // =========================================================================
+    // 3. FIFO SIMULATION ENGINE
+    // =========================================================================
+    function computeFIFOSteps(refArray, framesCount) {
+      const frames = new Array(framesCount).fill(null);
+      const queue = []; // stores { page, frameIdx } in arrival order (front = oldest)
+      const steps = [];
+      let faults = 0;
+      let hits = 0;
+
+      refArray.forEach((page, idx) => {
+        const existingIdx = frames.indexOf(page);
+        let type = '';
+        let replacedPage = null;
+        let changedFrameIdx = -1;
+
+        if (existingIdx !== -1) {
+          // HIT
+          type = 'HIT';
+          hits++;
+          changedFrameIdx = existingIdx;
+        } else {
+          // PAGE FAULT
+          faults++;
+          const emptyIdx = frames.indexOf(null);
+          if (emptyIdx !== -1) {
+            type = 'FAULT_EMPTY';
+            frames[emptyIdx] = page;
+            queue.push(page);
+            changedFrameIdx = emptyIdx;
+          } else {
+            type = 'FAULT_REPLACE';
+            const victim = queue.shift();
+            replacedPage = victim;
+            const victimIdx = frames.indexOf(victim);
+            frames[victimIdx] = page;
+            queue.push(page);
+            changedFrameIdx = victimIdx;
+          }
+        }
+
+        steps.push({
+          stepIndex: idx,
+          page,
+          type,
+          replacedPage,
+          changedFrameIdx,
+          frames: [...frames],
+          queue: [...queue],
+          faults,
+          hits
+        });
+      });
+
+      return steps;
+    }
+
+    // Initialize FIFO steps on startup
+    state.fifo.steps = computeFIFOSteps(state.fifo.refArray, state.fifo.framesCount);
+
+    // =========================================================================
+    // 4. HELPER FUNCTIONS (TOAST, XP, LANGUAGE TOGGLE, TABS)
+    // =========================================================================
+    let toastTimeout = null;
+    function showToast(msg, colorClass = 'bg-indigo-600') {
+      const toast = document.getElementById('toast');
+      const inner = document.getElementById('toast-inner');
+      inner.className = `px-5 py-3 rounded-2xl shadow-xl font-bold text-sm text-white flex items-center gap-2 ${colorClass}`;
+      inner.textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-4');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-4');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    function addXP(amount) {
+      state.xp += amount;
+      const el = document.getElementById('xp-display');
+      if (el) {
+        el.textContent = state.xp;
+        el.parentElement.classList.add('scale-110');
+        setTimeout(() => el.parentElement.classList.remove('scale-110'), 220);
+      }
+    }
+
+    function toggleLanguage() {
+      state.lang = state.lang === 'ar' ? 'en' : 'ar';
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+      renderAll();
+    }
+
+    function switchTab(tabId) {
+      if (state.activeTab !== tabId && !state.visitedTabs.has(tabId)) {
+        state.visitedTabs.add(tabId);
+        addXP(10);
+      }
+      state.activeTab = tabId;
+      if (tabId !== 'fifo' && state.fifo.isPlaying) {
+        stopAutoPlay();
+      }
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function updateProgressUI() {
+      const tabScore = (state.visitedTabs.size / 4) * 50;
+      const quizCount = Object.keys(state.quiz.answers).length;
+      const quizScore = (quizCount / 6) * 50;
+      const pct = Math.min(100, Math.round(tabScore + quizScore));
+
+      document.getElementById('progress-bar').style.width = `${pct}%`;
+      document.getElementById('progress-pct').textContent = `${pct}%`;
+      document.getElementById('xp-display').textContent = state.xp;
+    }
+
+    // =========================================================================
+    // 5. RENDER HEADER & NAVIGATION
+    // =========================================================================
+    function renderHeader() {
+      const t = i18n[state.lang];
+      document.getElementById('brand-title').textContent = t.brandTitle;
+      document.getElementById('brand-sub').textContent = t.brandSub;
+      document.getElementById('progress-label').textContent = t.progressLabel;
+      document.getElementById('lang-toggle-text').textContent = t.langToggleBtn;
+      document.getElementById('footer-text').textContent = t.footerText;
+
+      const nav = document.getElementById('nav-tabs');
+      const tabMeta = [
+        { id: 'home', icon: '🏠' },
+        { id: 'fault', icon: '⚡' },
+        { id: 'fifo', icon: '🔁' },
+        { id: 'quiz', icon: '🏆' }
+      ];
+
+      nav.innerHTML = tabMeta.map(tab => {
+        const active = state.activeTab === tab.id;
+        return `
+          <button onclick="switchTab('${tab.id}')"
+            class="shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer
+              ${active
+                ? 'bg-sky-500 text-white shadow-md shadow-sky-200'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'}">
+            <span>${tab.icon}</span>
+            <span>${t.tabs[tab.id]}</span>
+          </button>
+        `;
+      }).join('');
+
+      updateProgressUI();
+    }
+
+    // =========================================================================
+    // 6. TAB 1: HOME / MICRO-LEARNING + INTERACTIVE PAGE TABLE
+    // =========================================================================
+    function selectLogicalPage(pageNum) {
+      state.selectedLogicalPage = pageNum;
+      const entry = PAGE_TABLE_DATA.find(e => e.page === pageNum);
+      const t = i18n[state.lang].ptDiagram;
+      if (entry.bit === 'v') {
+        showToast(t.hitMsg.replace('{p}', entry.letter).replace('{f}', entry.frame), 'bg-emerald-600');
+      } else {
+        showToast(t.faultMsg.replace('{p}', entry.letter), 'bg-rose-600');
+      }
+      renderTabContent();
+    }
+
+    function renderHomeTab() {
+      const t = i18n[state.lang];
+      const colorMap = {
+        sky: 'bg-sky-50 border-sky-200 text-sky-700',
+        emerald: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+        coral: 'bg-rose-50 border-rose-200 text-rose-700',
+        amber: 'bg-amber-50 border-amber-200 text-amber-700'
+      };
+      const badgeMap = {
+        sky: 'bg-sky-500 text-white',
+        emerald: 'bg-emerald-500 text-white',
+        coral: 'bg-rose-500 text-white',
+        amber: 'bg-amber-500 text-white'
+      };
+
+      const sel = state.selectedLogicalPage !== null ? PAGE_TABLE_DATA[state.selectedLogicalPage] : null;
+
+      return `
+        <div class="space-y-8 anim-pop">
+          <!-- Hero Banner -->
+          <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-500 via-cyan-500 to-indigo-600 p-6 sm:p-10 text-white shadow-xl shadow-sky-200/70">
+            <div class="relative z-10 max-w-3xl space-y-4">
+              <span class="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm border border-white/30 px-3 py-1 rounded-full text-xs font-bold">
+                ✨ ${t.hero.badge}
+              </span>
+              <h1 class="text-2xl sm:text-4xl font-extrabold leading-tight">${t.hero.title}</h1>
+              <p class="text-sky-50 text-sm sm:text-base leading-relaxed font-medium">${t.hero.desc}</p>
+              <div class="flex flex-wrap gap-3 pt-2">
+                <button onclick="switchTab('fifo')"
+                  class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold px-5 py-3 rounded-2xl shadow-lg transition-all active:scale-95 cursor-pointer flex items-center gap-2 text-sm">
+                  🔁 ${t.hero.ctaSim}
+                </button>
+                <button onclick="switchTab('quiz')"
+                  class="bg-white/20 hover:bg-white/30 backdrop-blur-sm border border-white/40 text-white font-bold px-5 py-3 rounded-2xl transition-all active:scale-95 cursor-pointer flex items-center gap-2 text-sm">
+                  🏆 ${t.hero.ctaQuiz}
+                </button>
+              </div>
+            </div>
+            <!-- Decorative blobs -->
+            <div class="absolute -bottom-16 -end-16 w-64 h-64 rounded-full bg-white/10 blur-2xl pointer-events-none"></div>
+            <div class="absolute top-6 end-10 w-24 h-24 rounded-full bg-amber-300/20 blur-xl pointer-events-none"></div>
+          </section>
+
+          <!-- 4 Micro-Learning Cards -->
+          <section class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+            ${t.cards.map(c => `
+              <div class="rounded-2xl border p-5 sm:p-6 bg-white shadow-sm hover:shadow-md transition-all flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <span class="w-11 h-11 rounded-xl flex items-center justify-center text-2xl border ${colorMap[c.color]}">${c.icon}</span>
+                  <span class="text-xs font-extrabold px-3 py-1 rounded-full ${badgeMap[c.color]}">${c.tag}</span>
+                </div>
+                <h3 class="font-extrabold text-base sm:text-lg text-slate-900">${c.title}</h3>
+                <p class="text-sm text-slate-600 leading-relaxed">${c.body}</p>
+              </div>
+            `).join('')}
+          </section>
+
+          <!-- Interactive Page Table & Valid-Invalid Bit Diagram -->
+          <section class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${t.ptDiagram.title}</h2>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">${t.ptDiagram.subtitle}</p>
+              </div>
+              <div class="text-xs font-bold px-3.5 py-2 rounded-xl border ${
+                !sel ? 'bg-slate-50 border-slate-200 text-slate-600' :
+                sel.bit === 'v' ? 'bg-emerald-50 border-emerald-300 text-emerald-700' :
+                'bg-rose-50 border-rose-300 text-rose-700 anim-shake'
+              }">
+                ${!sel ? t.ptDiagram.clickHint :
+                  sel.bit === 'v' ? t.ptDiagram.hitMsg.replace('{p}', sel.letter).replace('{f}', sel.frame) :
+                  t.ptDiagram.faultMsg.replace('{p}', sel.letter)}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <!-- Logical Memory -->
+              <div class="lg:col-span-3 space-y-2">
+                <h4 class="text-xs font-extrabold text-indigo-600 uppercase tracking-wide text-center">${t.ptDiagram.logicalTitle}</h4>
+                <div class="border border-slate-200 rounded-2xl overflow-hidden bg-slate-50">
+                  ${PAGE_TABLE_DATA.map(e => {
+                    const isSel = state.selectedLogicalPage === e.page;
+                    return `
+                      <button onclick="selectLogicalPage(${e.page})"
+                        class="w-full flex items-center justify-between px-4 py-2.5 border-b last:border-b-0 border-slate-200 text-sm font-bold transition-all cursor-pointer
+                          ${isSel ? (e.bit === 'v' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white') : 'hover:bg-sky-50 text-slate-800'}">
+                        <span class="text-xs opacity-75">#${e.page}</span>
+                        <span>${e.letter}</span>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full ${isSel ? 'bg-white/25 text-white' : (e.bit === 'v' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700')}">${e.bit}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Page Table -->
+              <div class="lg:col-span-4 space-y-2">
+                <h4 class="text-xs font-extrabold text-sky-600 uppercase tracking-wide text-center">${t.ptDiagram.tableTitle}</h4>
+                <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white">
+                  <div class="grid grid-cols-3 bg-slate-100 px-3 py-2 text-[11px] font-extrabold text-slate-600 text-center">
+                    <span>${t.ptDiagram.colPage}</span>
+                    <span>${t.ptDiagram.colFrame}</span>
+                    <span>${t.ptDiagram.colBit}</span>
+                  </div>
+                  ${PAGE_TABLE_DATA.map(e => {
+                    const isSel = state.selectedLogicalPage === e.page;
+                    return `
+                      <div onclick="selectLogicalPage(${e.page})"
+                        class="grid grid-cols-3 px-3 py-2.5 text-center text-xs sm:text-sm font-bold border-t border-slate-100 cursor-pointer transition-all
+                          ${isSel ? (e.bit === 'v' ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400' : 'bg-rose-50 ring-2 ring-inset ring-rose-400') : 'hover:bg-slate-50'}">
+                        <span class="text-slate-500">${e.page}</span>
+                        <span class="${e.frame !== null ? 'text-sky-700 font-extrabold' : 'text-slate-300'}">${e.frame !== null ? e.frame : '—'}</span>
+                        <span>
+                          <span class="inline-block w-6 h-6 leading-6 rounded-full text-xs font-extrabold
+                            ${e.bit === 'v' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                            ${e.bit}
+                          </span>
+                        </span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Physical Memory (Frames 0-11 simplified grid showing 4=A, 6=C, 9=F) -->
+              <div class="lg:col-span-3 space-y-2">
+                <h4 class="text-xs font-extrabold text-emerald-600 uppercase tracking-wide text-center">${t.ptDiagram.physicalTitle}</h4>
+                <div class="grid grid-cols-2 gap-1.5 bg-slate-50 p-2 rounded-2xl border border-slate-200">
+                  ${[0,1,2,3,4,5,6,7,8,9,10,11].map(f => {
+                    const mapped = PAGE_TABLE_DATA.find(e => e.frame === f);
+                    const isHighlight = sel && sel.frame === f;
+                    return `
+                      <div class="flex items-center justify-between px-2.5 py-2 rounded-xl border text-xs font-bold transition-all
+                        ${isHighlight ? 'bg-emerald-500 text-white border-emerald-600 glow-hit scale-105' :
+                          mapped ? 'bg-sky-100 text-sky-900 border-sky-200' : 'bg-white text-slate-400 border-slate-200'}">
+                        <span>F${f}</span>
+                        <span class="font-extrabold">${mapped ? mapped.letter : '—'}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Backing Store / Disk -->
+              <div class="lg:col-span-2 space-y-2">
+                <h4 class="text-xs font-extrabold text-amber-600 uppercase tracking-wide text-center">${t.ptDiagram.diskTitle}</h4>
+                <div class="bg-gradient-to-b from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-3 flex flex-wrap justify-center gap-2">
+                  ${PAGE_TABLE_DATA.map(e => {
+                    const isSel = sel && sel.page === e.page && e.bit === 'i';
+                    return `
+                      <span class="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm border transition-all
+                        ${isSel ? 'bg-rose-500 text-white border-rose-600 glow-fault scale-110' : 'bg-white text-amber-900 border-amber-200'}">
+                        ${e.letter}
+                      </span>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. TAB 2: PAGE FAULT & REPLACEMENT FLOW
+    // =========================================================================
+    function setFaultStep(step) {
+      state.faultStep = Math.max(0, Math.min(5, step));
+      renderTabContent();
+    }
+
+    function toggleDirtyBit(val) {
+      state.dirtyBit = val;
+      renderTabContent();
+    }
+
+    function renderFaultTab() {
+      const t = i18n[state.lang].faultTab;
+      const cur = t.steps[state.faultStep];
+
+      return `
+        <div class="space-y-8 anim-pop">
+          <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-6">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${t.title}</h2>
+              <p class="text-sm text-slate-500 mt-1">${t.subtitle}</p>
+            </div>
+
+            <!-- 6 Step Pills -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              ${t.steps.map((s, idx) => {
+                const active = state.faultStep === idx;
+                const done = idx < state.faultStep;
+                return `
+                  <button onclick="setFaultStep(${idx})"
+                    class="p-3 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center gap-1.5
+                      ${active ? 'bg-sky-500 text-white border-sky-600 shadow-md shadow-sky-200 scale-[1.03]' :
+                        done ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}">
+                    <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold
+                      ${active ? 'bg-white text-sky-600' : done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-700'}">
+                      ${s.num}
+                    </span>
+                    <span class="text-xs font-bold leading-snug">${s.title}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Active Step Detail Card -->
+            <div class="rounded-2xl bg-gradient-to-br from-sky-50 to-indigo-50 border border-sky-200 p-6 flex flex-col sm:flex-row items-center gap-5">
+              <div class="w-16 h-16 shrink-0 rounded-2xl bg-sky-500 text-white flex items-center justify-center text-3xl font-extrabold shadow-lg shadow-sky-200">
+                ${cur.num}
+              </div>
+              <div class="space-y-1.5 text-center sm:text-start">
+                <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">${cur.title}</h3>
+                <p class="text-sm sm:text-base text-slate-700 leading-relaxed">${cur.desc}</p>
+              </div>
+            </div>
+
+            <!-- Prev / Next Buttons -->
+            <div class="flex items-center justify-between pt-2">
+              <button onclick="setFaultStep(${state.faultStep - 1})" ${state.faultStep === 0 ? 'disabled' : ''}
+                class="px-5 py-2.5 rounded-xl font-bold text-sm border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer">
+                ← ${t.prevStep}
+              </button>
+              <span class="text-xs font-extrabold text-slate-500">${state.faultStep + 1} / 6</span>
+              <button onclick="setFaultStep(${state.faultStep + 1})" ${state.faultStep === 5 ? 'disabled' : ''}
+                class="px-5 py-2.5 rounded-xl font-bold text-sm bg-sky-500 hover:bg-sky-600 text-white shadow-md disabled:opacity-40 cursor-pointer">
+                ${t.nextStep} →
+              </button>
+            </div>
+          </div>
+
+          <!-- No Free Frame + Dirty Bit Interactive Panel -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-3">
+              <div class="w-11 h-11 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl">🔄</div>
+              <h3 class="text-lg font-extrabold text-slate-900">${t.noFreeTitle}</h3>
+              <p class="text-sm text-slate-600 leading-relaxed">${t.noFreeDesc}</p>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+              <h3 class="text-lg font-extrabold text-slate-900">${t.dirtyTitle}</h3>
+              <p class="text-xs sm:text-sm text-slate-500">${t.dirtyDesc}</p>
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <button onclick="toggleDirtyBit(0)"
+                  class="flex-1 px-4 py-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer
+                    ${state.dirtyBit === 0 ? 'bg-emerald-500 text-white border-emerald-600 shadow-md' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+                  ${t.cleanLabel}
+                </button>
+                <button onclick="toggleDirtyBit(1)"
+                  class="flex-1 px-4 py-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer
+                    ${state.dirtyBit === 1 ? 'bg-rose-500 text-white border-rose-600 shadow-md' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+                  ${t.dirtyLabel}
+                </button>
+              </div>
+              <div class="p-4 rounded-2xl text-sm font-semibold border
+                ${state.dirtyBit === 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}">
+                ${state.dirtyBit === 0 ? '✅ ' + t.cleanResult : '⚠️ ' + t.dirtyResult}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 8. TAB 3: INTERACTIVE FIFO SIMULATOR
+    // =========================================================================
+    function loadPreset(presetKey) {
+      stopAutoPlay();
+      const p = PRESETS[presetKey];
+      state.fifo.activePreset = presetKey;
+      state.fifo.refArray = [...p.ref];
+      state.fifo.refInput = p.ref.join(', ');
+      state.fifo.framesCount = p.frames;
+      state.fifo.steps = computeFIFOSteps(state.fifo.refArray, state.fifo.framesCount);
+      state.fifo.currentStep = -1;
+      renderTabContent();
+    }
+
+    function applyCustomRefString() {
+      stopAutoPlay();
+      const inputEl = document.getElementById('custom-ref-input');
+      const framesEl = document.getElementById('custom-frames-select');
+      const raw = inputEl ? inputEl.value : state.fifo.refInput;
+      const parsed = raw.split(/[,\s]+/).map(s => s.trim()).filter(Boolean).map(Number);
+
+      if (parsed.length === 0 || parsed.some(n => Number.isNaN(n))) {
+        showToast(i18n[state.lang].fifoTab.toastInvalidRef, 'bg-rose-600');
+        return;
+      }
+
+      state.fifo.activePreset = 'custom';
+      state.fifo.refInput = parsed.join(', ');
+      state.fifo.refArray = parsed;
+      state.fifo.framesCount = Number(framesEl ? framesEl.value : state.fifo.framesCount);
+      state.fifo.steps = computeFIFOSteps(state.fifo.refArray, state.fifo.framesCount);
+      state.fifo.currentStep = -1;
+      renderTabContent();
+    }
+
+    function fifoStepForward() {
+      if (state.fifo.currentStep < state.fifo.steps.length - 1) {
+        state.fifo.currentStep++;
+        renderTabContent();
+      } else {
+        stopAutoPlay();
+      }
+    }
+
+    function fifoStepBack() {
+      stopAutoPlay();
+      if (state.fifo.currentStep >= 0) {
+        state.fifo.currentStep--;
+        renderTabContent();
+      }
+    }
+
+    function fifoReset() {
+      stopAutoPlay();
+      state.fifo.currentStep = -1;
+      renderTabContent();
+    }
+
+    function toggleAutoPlay() {
+      if (state.fifo.isPlaying) {
+        stopAutoPlay();
+        renderTabContent();
+      } else {
+        if (state.fifo.currentStep >= state.fifo.steps.length - 1) {
+          state.fifo.currentStep = -1;
+        }
+        state.fifo.isPlaying = true;
+        renderTabContent();
+        state.fifo.playTimer = setInterval(() => {
+          if (state.fifo.currentStep < state.fifo.steps.length - 1) {
+            state.fifo.currentStep++;
+            renderTabContent();
+          } else {
+            stopAutoPlay();
+            renderTabContent();
+          }
+        }, 900);
+      }
+    }
+
+    function stopAutoPlay() {
+      state.fifo.isPlaying = false;
+      clearInterval(state.fifo.playTimer);
+      state.fifo.playTimer = null;
+    }
+
+    function toggleFullTable() {
+      state.fifo.showFullTable = !state.fifo.showFullTable;
+      renderTabContent();
+    }
+
+    function renderFifoTab() {
+      const t = i18n[state.lang].fifoTab;
+      const curIdx = state.fifo.currentStep;
+      const curStep = curIdx >= 0 ? state.fifo.steps[curIdx] : null;
+      const totalSteps = state.fifo.steps.length;
+      const faults = curStep ? curStep.faults : 0;
+      const hits = curStep ? curStep.hits : 0;
+      const hitRate = curStep ? Math.round((hits / (curIdx + 1)) * 100) : 0;
+
+      const framesToShow = curStep ? curStep.frames : new Array(state.fifo.framesCount).fill(null);
+      const queueToShow = curStep ? curStep.queue : [];
+
+      let statusText = t.statusReady;
+      let statusClass = 'bg-slate-100 text-slate-700 border-slate-200';
+      if (curStep) {
+        if (curStep.type === 'HIT') {
+          statusText = '✅ ' + t.statusHit;
+          statusClass = 'bg-emerald-50 text-emerald-800 border-emerald-300';
+        } else if (curStep.type === 'FAULT_EMPTY') {
+          statusText = '⚠️ ' + t.statusFaultEmpty;
+          statusClass = 'bg-rose-50 text-rose-800 border-rose-300';
+        } else {
+          statusText = '⚠️ ' + t.statusFaultReplace.replace('{old}', curStep.replacedPage).replace('{new}', curStep.page);
+          statusClass = 'bg-rose-50 text-rose-800 border-rose-300';
+        }
+      }
+
+      return `
+        <div class="space-y-6 anim-pop">
+          <!-- Controls & Presets Card -->
+          <section class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-7 space-y-5">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${t.title}</h2>
+              <p class="text-sm text-slate-500 mt-1">${t.subtitle}</p>
+            </div>
+
+            <!-- Presets -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-extrabold text-slate-500">${t.presetsLabel}</span>
+              ${[
+                { key: 'ex1', label: t.preset1 },
+                { key: 'ex2', label: t.preset2 },
+                { key: 'slideEx', label: t.presetEx }
+              ].map(p => `
+                <button onclick="loadPreset('${p.key}')"
+                  class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer
+                    ${state.fifo.activePreset === p.key ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">
+                  ${p.label}
+                </button>
+              `).join('')}
+            </div>
+
+            <!-- Custom Input Row -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div class="sm:col-span-7">
+                <label class="block text-xs font-bold text-slate-600 mb-1">${t.refStringLabel}</label>
+                <input id="custom-ref-input" type="text" value="${state.fifo.refInput}" dir="ltr"
+                  class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-400" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-600 mb-1">${t.framesLabel}</label>
+                <select id="custom-frames-select" onchange="applyCustomRefString()"
+                  class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white focus:outline-none focus:ring-2 focus:ring-sky-400">
+                  ${[2,3,4,5].map(n => `<option value="${n}" ${state.fifo.framesCount === n ? 'selected' : ''}>${n}</option>`).join('')}
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <button onclick="applyCustomRefString()"
+                  class="w-full bg-sky-500 hover:bg-sky-600 text-white font-bold py-2.5 rounded-xl text-sm shadow-sm transition-all cursor-pointer">
+                  ${t.applyBtn}
+                </button>
+              </div>
+            </div>
+
+            ${state.fifo.activePreset === 'ex1' ? `
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                💡 ${t.beladyAlert}
+              </div>
+            ` : ''}
+          </section>
+
+          <!-- Live Simulator Stage -->
+          <section class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-7 space-y-6">
+            <!-- Reference String Strip -->
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2" dir="ltr">
+              ${state.fifo.refArray.map((num, idx) => {
+                const isCurrent = idx === curIdx;
+                const isPast = idx < curIdx;
+                const stepRes = isPast || isCurrent ? state.fifo.steps[idx].type : null;
+                return `
+                  <div class="shrink-0 w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-sm border transition-all
+                    ${isCurrent ? 'scale-110 ring-2 ring-indigo-500 shadow-md ' + (stepRes === 'HIT' ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-rose-500 text-white border-rose-600') :
+                      isPast ? (stepRes === 'HIT' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-800 border-rose-200') :
+                      'bg-slate-50 text-slate-600 border-slate-200'}">
+                    ${num}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Counters Row -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
+                <div class="text-xs font-bold text-slate-500">${t.stats.step}</div>
+                <div class="text-2xl font-extrabold text-slate-800 mt-1">${curIdx + 1} / ${totalSteps}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-center">
+                <div class="text-xs font-bold text-rose-600">${t.stats.faults}</div>
+                <div class="text-2xl font-extrabold text-rose-600 mt-1">${faults}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                <div class="text-xs font-bold text-emerald-600">${t.stats.hits}</div>
+                <div class="text-2xl font-extrabold text-emerald-600 mt-1">${hits}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-center">
+                <div class="text-xs font-bold text-indigo-600">${t.stats.hitRate}</div>
+                <div class="text-2xl font-extrabold text-indigo-600 mt-1">${hitRate}%</div>
+              </div>
+            </div>
+
+            <!-- Status Banner -->
+            <div class="p-3.5 rounded-2xl border text-center font-bold text-sm ${statusClass}">
+              ${statusText}
+            </div>
+
+            <!-- Physical Frames + Queue -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+              <!-- Physical Frames -->
+              <div class="space-y-2.5">
+                <div class="flex flex-col gap-2.5">
+                  ${framesToShow.map((val, fIdx) => {
+                    const isChanged = curStep && curStep.changedFrameIdx === fIdx;
+                    const cls = !isChanged ? 'bg-slate-50 border-slate-200 text-slate-800' :
+                      curStep.type === 'HIT' ? 'bg-emerald-500 border-emerald-600 text-white glow-hit' :
+                      'bg-rose-500 border-rose-600 text-white glow-fault';
+                    return `
+                      <div class="flex items-center justify-between px-5 py-4 rounded-2xl border-2 font-extrabold transition-all ${cls}">
+                        <span class="text-xs opacity-80">${t.frameLabel} ${fIdx + 1}</span>
+                        <span class="text-2xl">${val !== null ? val : '—'}</span>
+                        <span class="text-[11px] opacity-75">${val !== null ? '' : t.emptyLabel}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- Linked-List Queue Visualization -->
+              <div class="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
+                <div class="text-xs font-extrabold text-amber-800">${t.queueTitle}</div>
+                <div class="flex flex-wrap items-center gap-2 min-h-[60px]" dir="ltr">
+                  ${queueToShow.length === 0 ? `<span class="text-xs text-amber-600 font-semibold">—</span>` :
+                    queueToShow.map((qVal, qi) => `
+                      <div class="flex items-center gap-2">
+                        <div class="relative w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg border-2
+                          ${qi === 0 ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-md' : 'bg-white text-slate-800 border-amber-300'}">
+                          ${qVal}
+                          ${qi === 0 ? `<span class="absolute -top-2.5 text-[9px] bg-rose-600 text-white px-1.5 py-0.5 rounded-full whitespace-nowrap">HEAD</span>` : ''}
+                        </div>
+                        ${qi < queueToShow.length - 1 ? `<span class="text-amber-500 font-extrabold">→</span>` : ''}
+                      </div>
+                    `).join('')}
+                </div>
+                <div class="flex items-center justify-between text-[11px] font-bold text-amber-700 pt-1">
+                  <span>🎯 ${t.headLabel}</span>
+                  <span>🆕 ${t.tailLabel}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Playback Buttons -->
+            <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button onclick="fifoStepBack()" ${curIdx < 0 ? 'disabled' : ''}
+                class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm disabled:opacity-40 cursor-pointer">
+                ← ${t.controls.prev}
+              </button>
+              <button onclick="toggleAutoPlay()"
+                class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm shadow-md cursor-pointer">
+                ${state.fifo.isPlaying ? '⏸ ' + t.controls.pause : '▶ ' + t.controls.play}
+              </button>
+              <button onclick="fifoStepForward()" ${curIdx >= totalSteps - 1 ? 'disabled' : ''}
+                class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-sm shadow-md disabled:opacity-40 cursor-pointer">
+                ${t.controls.next} →
+              </button>
+              <button onclick="fifoReset()"
+                class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm cursor-pointer">
+                ↺ ${t.controls.reset}
+              </button>
+              <button onclick="toggleFullTable()"
+                class="px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 font-bold text-sm cursor-pointer">
+                📋 ${t.controls.toggleTable}
+              </button>
+            </div>
+          </section>
+
+          <!-- Full Step-by-Step Trace Table -->
+          ${state.fifo.showFullTable ? `
+            <section class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6 overflow-x-auto">
+              <h3 class="text-base font-extrabold text-slate-900 mb-3">${t.tableTitle}</h3>
+              <table class="w-full text-center border-collapse min-w-[540px]" dir="ltr">
+                <thead>
+                  <tr class="bg-slate-100">
+                    <th class="p-2 text-xs font-extrabold text-slate-600 border border-slate-200">${t.rowRef}</th>
+                    ${state.fifo.steps.map((s, i) => `
+                      <th class="p-2 text-xs font-extrabold border border-slate-200 ${i === curIdx ? 'bg-indigo-600 text-white' : 'text-slate-700'}">${s.page}</th>
+                    `).join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.from({ length: state.fifo.framesCount }).map((_, fIdx) => `
+                    <tr>
+                      <td class="p-2 text-xs font-bold text-slate-500 border border-slate-200 bg-slate-50">F${fIdx + 1}</td>
+                      ${state.fifo.steps.map((s, i) => {
+                        const visible = i <= curIdx || curIdx === -1;
+                        return `
+                          <td class="p-2 text-xs font-extrabold border border-slate-200 ${i === curIdx ? 'bg-sky-50' : ''}">
+                            ${visible ? (s.frames[fIdx] !== null ? s.frames[fIdx] : '—') : ''}
+                          </td>
+                        `;
+                      }).join('')}
+                    </tr>
+                  `).join('')}
+                  <tr>
+                    <td class="p-2 text-xs font-bold text-slate-500 border border-slate-200 bg-slate-50">${t.rowResult}</td>
+                    ${state.fifo.steps.map((s, i) => {
+                      const isHit = s.type === 'HIT';
+                      const visible = i <= curIdx || curIdx === -1;
+                      return `
+                        <td class="p-2 text-[11px] font-extrabold border border-slate-200 ${visible ? (isHit ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700') : ''}">
+                          ${visible ? (isHit ? 'H' : 'F') : ''}
+                        </td>
+                      `;
+                    }).join('')}
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 9. TAB 4: GAMIFIED QUIZ ARENA
+    // =========================================================================
+    function answerQuestion(qIdx, optIdx) {
+      if (state.quiz.answers[qIdx] !== undefined) return; // already answered
+      const q = i18n[state.lang].quizTab.questions[qIdx];
+      state.quiz.answers[qIdx] = optIdx;
+
+      if (optIdx === q.correct) {
+        state.quiz.score++;
+        state.quiz.streak++;
+        if (!state.quiz.xpAwarded.has(qIdx)) {
+          state.quiz.xpAwarded.add(qIdx);
+          addXP(20);
+        }
+        showToast(i18n[state.lang].quizTab.correctBadge, 'bg-emerald-600');
+      } else {
+        state.quiz.streak = 0;
+        showToast(i18n[state.lang].quizTab.wrongBadge, 'bg-rose-600');
+      }
+      renderHeader();
+      renderTabContent();
+    }
+
+    function resetQuiz() {
+      state.quiz.answers = {};
+      state.quiz.score = 0;
+      state.quiz.streak = 0;
+      renderHeader();
+      renderTabContent();
+    }
+
+    function renderQuizTab() {
+      const t = i18n[state.lang].quizTab;
+      const answeredCount = Object.keys(state.quiz.answers).length;
+      const allDone = answeredCount === t.questions.length;
+
+      return `
+        <div class="space-y-6 anim-pop">
+          <!-- Quiz Header -->
+          <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${t.title}</h2>
+              <p class="text-sm text-slate-500 mt-1">${t.subtitle}</p>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <div class="px-4 py-2 rounded-2xl bg-indigo-50 border border-indigo-200 text-center">
+                <div class="text-[11px] font-bold text-indigo-600">${t.scoreLabel}</div>
+                <div class="text-lg font-extrabold text-indigo-700">${state.quiz.score} / ${t.questions.length}</div>
+              </div>
+              <div class="px-4 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-center">
+                <div class="text-[11px] font-bold text-amber-600">${t.streakLabel}</div>
+                <div class="text-lg font-extrabold text-amber-700">🔥 ${state.quiz.streak}</div>
+              </div>
+              <button onclick="resetQuiz()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">
+                ↺ ${t.resetBtn}
+              </button>
+            </div>
+          </div>
+
+          <!-- Completion Banner -->
+          ${allDone ? `
+            <div class="rounded-3xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white p-6 text-center shadow-lg space-y-2 anim-pop">
+              <h3 class="text-xl sm:text-2xl font-extrabold">${t.completeTitle}</h3>
+              <p class="text-sm font-semibold text-emerald-50">${t.completeDesc} <span class="font-extrabold text-white">${state.quiz.score} / ${t.questions.length}</span></p>
+              <div class="inline-block mt-2 px-4 py-1.5 rounded-full bg-white/20 border border-white/30 text-xs font-extrabold">
+                🏅 ${t.badgeUnlocked}
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- Questions Grid -->
+          <div class="grid grid-cols-1 gap-5">
+            ${t.questions.map((q, qIdx) => {
+              const userAns = state.quiz.answers[qIdx];
+              const isAnswered = userAns !== undefined;
+              return `
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+                  <div class="flex items-start gap-3">
+                    <span class="shrink-0 w-8 h-8 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center font-extrabold text-sm">${qIdx + 1}</span>
+                    <h3 class="font-extrabold text-sm sm:text-base text-slate-900 leading-relaxed">${q.q}</h3>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    ${q.opts.map((opt, optIdx) => {
+                      let cls = 'bg-slate-50 hover:bg-sky-50 border-slate-200 text-slate-700';
+                      if (isAnswered) {
+                        if (optIdx === q.correct) cls = 'bg-emerald-50 border-emerald-400 text-emerald-900 font-extrabold';
+                        else if (optIdx === userAns) cls = 'bg-rose-50 border-rose-400 text-rose-900';
+                        else cls = 'bg-slate-50 border-slate-100 text-slate-400';
+                      }
+                      return `
+                        <button onclick="answerQuestion(${qIdx}, ${optIdx})" ${isAnswered ? 'disabled' : ''}
+                          class="p-3.5 rounded-2xl border text-start text-xs sm:text-sm font-semibold transition-all ${isAnswered ? 'cursor-default' : 'cursor-pointer active:scale-[0.99]'} ${cls}">
+                          ${opt}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  ${isAnswered ? `
+                    <div class="p-3.5 rounded-2xl text-xs sm:text-sm font-semibold border
+                      ${userAns === q.correct ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}">
+                      ${userAns === q.correct ? '✅ ' : '❌ '}${q.exp}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 10. MAIN RENDER DISPATCHER
+    // =========================================================================
+    function renderTabContent() {
+      const main = document.getElementById('app-content');
+      if (state.activeTab === 'home') main.innerHTML = renderHomeTab();
+      else if (state.activeTab === 'fault') main.innerHTML = renderFaultTab();
+      else if (state.activeTab === 'fifo') main.innerHTML = renderFifoTab();
+      else if (state.activeTab === 'quiz') main.innerHTML = renderQuizTab();
+    }
+
+    function renderAll() {
+      renderHeader();
+      renderTabContent();
+    }
+
+    // Boot application
+    renderAll();
+  </script>
+</body>
+</html>
